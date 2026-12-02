@@ -389,6 +389,115 @@ a:focus-visible {
 	outline-offset: 2px;
 }
 
+.font-control {
+	position: relative;
+}
+
+.font-control input {
+	padding-right: 44px;
+}
+
+.font-toggle {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	border-radius: 0 2px 2px 0;
+}
+
+.font-toggle::after {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	border-right: 2px solid currentColor;
+	border-bottom: 2px solid currentColor;
+	transform: translateY(-2px) rotate(45deg);
+}
+
+.font-toggle[aria-expanded="true"]::after {
+	transform: translateY(2px) rotate(225deg);
+}
+
+.font-menu {
+	position: fixed;
+	z-index: 20;
+	max-height: min(360px, calc(100dvh - 16px));
+	overflow-y: auto;
+	background: #181926;
+	border: 1px solid #494d68;
+	border-radius: 2px;
+	box-shadow: 0 8px 24px #0006;
+}
+
+.font-menu:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+}
+
+.font-list {
+	min-height: 0;
+	max-height: 220px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 4px;
+}
+
+.font-choice {
+	padding: 8px;
+	font-size: 13px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.font-choice[aria-selected="true"] {
+	color: #c6a0f6;
+	font-weight: 700;
+}
+
+.font-choice:hover,
+.font-choice.is-active {
+	background: #303450;
+	outline: 1px solid #b7bdf8;
+	outline-offset: -1px;
+}
+
+.font-empty,
+.font-status {
+	font-size: 12px;
+	line-height: 1.5;
+	color: #b8c0e0;
+}
+
+.font-empty {
+	padding: 8px 12px 12px;
+}
+
+.font-menu-footer {
+	flex-shrink: 0;
+	border-top: 1px solid #363a51;
+	padding: 10px 12px;
+}
+
+.font-load {
+	padding: 6px 9px;
+	margin-bottom: 8px;
+	font-size: 12px;
+	color: #b7bdf8;
+}
+
+.font-load:hover {
+	background: #303450;
+}
+
+.font-load:disabled {
+	opacity: 0.6;
+	cursor: wait;
+}
+
 .undo {
 	visibility: hidden;
 	border: 0;

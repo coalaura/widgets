@@ -37,7 +37,7 @@
 			}
 		};
 
-	let Widgets, listObserver;
+	let Widgets, listObserver, fontFamilies, closeFontPicker, installedFontsLoaded = false;
 
 	try {
 		const response = await fetch("/widgets.json");
@@ -102,6 +102,498 @@
 			<option value="1" ${active ? "selected" : ""}>On</option>
 			<option value="0" ${!active ? "selected" : ""}>Off</option>
 		</select>`;
+	}
+
+	function collectFontFamilies(families) {
+		const unique = new Map();
+
+		for (const family of ["JetBrains Mono", "system-ui", "sans-serif", "serif", "monospace", "cursive", "fantasy", ...families]) {
+			if (typeof family === "string" && family.trim()) {
+				unique.set(family.toLowerCase(), family);
+			}
+		}
+
+		return [...unique.values()].sort((first, second) => first.localeCompare(second)).map(family => ({ name: family, search: family.toLowerCase() }));
+	}
+
+	function detectFontFamilies() {
+		// Windows/macOS/iOS lists by chris and community: https://stackoverflow.com/a/62755574
+		// CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), retrieved 2026-12-02; merged with additional families.
+		const candidates = [
+			"American Typewriter",
+			"Andale Mono",
+			"Aptos",
+			"Aptos Display",
+			"Aptos Narrow",
+			"Arial",
+			"Arial Black",
+			"Arial Narrow",
+			"Arial Rounded MT Bold",
+			"Arial Unicode MS",
+			"Avenir",
+			"Avenir Next",
+			"Avenir Next Condensed",
+			"Bahnschrift",
+			"Baskerville",
+			"Big Caslon",
+			"Bodoni 72",
+			"Bodoni 72 Oldstyle",
+			"Bodoni 72 Smallcaps",
+			"Book Antiqua",
+			"Bookman Old Style",
+			"Bradley Hand",
+			"Brush Script MT",
+			"Calibri",
+			"Cambria",
+			"Cambria Math",
+			"Candara",
+			"Cascadia Code",
+			"Cascadia Mono",
+			"Century Gothic",
+			"Chalkboard",
+			"Chalkboard SE",
+			"Chalkduster",
+			"Charter",
+			"Cochin",
+			"Comic Sans MS",
+			"Consolas",
+			"Constantia",
+			"Copperplate",
+			"Corbel",
+			"Courier",
+			"Courier New",
+			"DejaVu Sans",
+			"DejaVu Sans Mono",
+			"DejaVu Serif",
+			"Didot",
+			"DIN Alternate",
+			"DIN Condensed",
+			"Droid Sans",
+			"Droid Sans Mono",
+			"Ebrima",
+			"Fira Code",
+			"Fira Sans",
+			"Franklin Gothic Medium",
+			"Futura",
+			"Gabriola",
+			"Gadugi",
+			"Garamond",
+			"Geneva",
+			"Georgia",
+			"Gill Sans",
+			"Helvetica",
+			"Helvetica Neue",
+			"Herculanum",
+			"Hoefler Text",
+			"HoloLens MDL2 Assets",
+			"Impact",
+			"Ink Free",
+			"Inter",
+			"Javanese Text",
+			"Leelawadee UI",
+			"Liberation Mono",
+			"Liberation Sans",
+			"Liberation Serif",
+			"Lucida Console",
+			"Lucida Grande",
+			"Lucida Sans Unicode",
+			"Luminari",
+			"Malgun Gothic",
+			"Marker Felt",
+			"Marlett",
+			"Menlo",
+			"Microsoft Himalaya",
+			"Microsoft JhengHei",
+			"Microsoft New Tai Lue",
+			"Microsoft PhagsPa",
+			"Microsoft Sans Serif",
+			"Microsoft Tai Le",
+			"Microsoft YaHei",
+			"Microsoft Yi Baiti",
+			"MingLiU-ExtB",
+			"Monaco",
+			"Mongolian Baiti",
+			"MS Gothic",
+			"MV Boli",
+			"Myanmar Text",
+			"Nirmala UI",
+			"Noteworthy",
+			"Noto Sans",
+			"Noto Sans Mono",
+			"Noto Serif",
+			"Optima",
+			"Palatino",
+			"Palatino Linotype",
+			"Papyrus",
+			"Phosphate",
+			"Roboto",
+			"Roboto Mono",
+			"Rockwell",
+			"Savoye LET",
+			"Segoe MDL2 Assets",
+			"Segoe Print",
+			"Segoe Script",
+			"Segoe UI",
+			"Segoe UI Emoji",
+			"Segoe UI Historic",
+			"Segoe UI Symbol",
+			"SignPainter",
+			"SimSun",
+			"Sitka",
+			"Skia",
+			"Snell Roundhand",
+			"Sylfaen",
+			"Symbol",
+			"Tahoma",
+			"Times",
+			"Times New Roman",
+			"Trattatello",
+			"Trebuchet MS",
+			"Ubuntu",
+			"Ubuntu Mono",
+			"Verdana",
+			"Webdings",
+			"Wingdings",
+			"Yu Gothic",
+			"Zapfino"
+		];
+
+		const context = document.createElement("canvas").getContext("2d");
+
+		if (!context) {
+			return collectFontFamilies([]);
+		}
+
+		const sample = "mmmmmmmmmmlliWW0123456789",
+			fallbacks = ["monospace", "sans-serif", "serif"],
+			widths = fallbacks.map(family => {
+				context.font = `72px ${family}`;
+
+				return context.measureText(sample).width;
+			});
+
+		// FontFaceSet.check also succeeds for unknown families, so compare fallback metrics instead.
+		const detected = candidates.filter(family => fallbacks.some((fallback, index) => {
+			context.font = `72px "${family}", ${fallback}`;
+
+			return context.measureText(sample).width !== widths[index];
+		}));
+
+		return collectFontFamilies(detected);
+	}
+
+	function connectFontPicker($input) {
+		const $picker = document.createElement("div"),
+			$control = document.createElement("div"),
+			$toggle = document.createElement("button"),
+			$panel = document.createElement("div"),
+			$list = document.createElement("div"),
+			$empty = document.createElement("div"),
+			$footer = document.createElement("div"),
+			$load = document.createElement("button"),
+			$status = document.createElement("div");
+
+		const canLoadFonts = typeof window.queryLocalFonts === "function";
+
+		let matches = [], activeIndex = -1, query = "", menuEvents;
+
+		$picker.className = "font-picker";
+		$control.className = "font-control";
+		$toggle.className = "font-toggle";
+		$toggle.type = "button";
+		$toggle.tabIndex = -1;
+		$toggle.setAttribute("aria-label", "Browse fonts");
+		$panel.className = "font-menu";
+		$panel.hidden = true;
+		$list.className = "font-list";
+		$list.id = `${$input.id}_fonts`;
+		$list.setAttribute("role", "listbox");
+		$list.setAttribute("aria-label", "Available fonts");
+		$empty.className = "font-empty";
+		$empty.setAttribute("role", "status");
+		$empty.textContent = "No matching fonts. Your custom value is still applied.";
+		$footer.className = "font-menu-footer";
+		$load.type = "button";
+		$load.className = "font-load";
+		$load.textContent = "Load installed fonts";
+		$status.className = "font-status";
+		$status.id = `${$input.id}_font_status`;
+		$status.setAttribute("role", "status");
+		$input.autocomplete = "off";
+		$input.spellcheck = false;
+		$input.placeholder = "Search fonts or enter a custom value";
+		$input.setAttribute("role", "combobox");
+		$input.setAttribute("aria-autocomplete", "list");
+		$input.setAttribute("aria-expanded", "false");
+		$input.setAttribute("aria-controls", $list.id);
+		$input.setAttribute("aria-describedby", $status.id);
+		$toggle.setAttribute("aria-controls", $list.id);
+		$toggle.setAttribute("aria-expanded", "false");
+
+		$input.before($picker);
+		$control.append($input, $toggle);
+		$footer.append($load, $status);
+		$panel.append($list, $empty, $footer);
+		$picker.append($control, $panel);
+
+		updateStatus();
+
+		function updateStatus() {
+			$load.hidden = !canLoadFonts || installedFontsLoaded;
+
+			if (installedFontsLoaded) {
+				$status.textContent = "Installed fonts loaded. Fonts depend on the viewer's device; custom values are welcome.";
+			} else if (canLoadFonts) {
+				$status.textContent = "Common fonts and CSS fallbacks. Load the full installed list with browser permission, or enter any font.";
+			} else {
+				$status.textContent = "Detected common fonts and CSS fallbacks. This browser cannot list all installed fonts; you can still enter any font.";
+			}
+		}
+
+		function renderFonts() {
+			fontFamilies ??= detectFontFamilies();
+			matches = fontFamilies.filter(family => family.search.includes(query));
+			activeIndex = -1;
+
+			$input.removeAttribute("aria-activedescendant");
+
+			const fragment = document.createDocumentFragment();
+
+			for (let index = 0; index < matches.length; index++) {
+				const family = matches[index],
+					$option = document.createElement("div");
+
+				$option.className = "font-choice";
+				$option.id = `${$list.id}_${index}`;
+				$option.dataset.index = index;
+				$option.textContent = family.name;
+				$option.setAttribute("role", "option");
+				$option.setAttribute("aria-selected", String(family.search === $input.value.trim().toLowerCase()));
+
+				fragment.append($option);
+			}
+
+			$list.replaceChildren(fragment);
+			$list.scrollTop = 0;
+			$empty.hidden = matches.length > 0;
+		}
+
+		function openMenu(search = "") {
+			query = search;
+
+			renderFonts();
+
+			$panel.hidden = false;
+			$input.setAttribute("aria-expanded", "true");
+			$toggle.setAttribute("aria-expanded", "true");
+
+			if (!menuEvents) {
+				menuEvents = new AbortController();
+
+				const options = { signal: menuEvents.signal };
+
+				window.addEventListener("resize", positionMenu, options);
+
+				window.addEventListener("scroll", event => {
+					if (event.target === window || !$panel.contains(event.target)) {
+						positionMenu();
+					}
+				}, { capture: true, signal: menuEvents.signal });
+
+				window.visualViewport?.addEventListener("resize", positionMenu, options);
+				window.visualViewport?.addEventListener("scroll", positionMenu, options);
+
+				document.addEventListener("pointerdown", event => {
+					if (!$picker.contains(event.target)) {
+						closeMenu();
+					}
+				}, options);
+			}
+
+			positionMenu();
+		}
+
+		function positionMenu() {
+			if ($panel.hidden) {
+				return;
+			}
+
+			const bounds = $control.getBoundingClientRect(),
+				editorBounds = $input.closest("#editor")?.getBoundingClientRect(),
+				viewport = window.visualViewport,
+				viewportTop = viewport?.offsetTop ?? 0,
+				viewportLeft = viewport?.offsetLeft ?? 0,
+				viewportHeight = viewport?.height ?? window.innerHeight,
+				viewportWidth = viewport?.width ?? document.documentElement.clientWidth,
+				visibleTop = Math.max(viewportTop, editorBounds?.top ?? viewportTop),
+				visibleBottom = Math.min(viewportTop + viewportHeight, editorBounds?.bottom ?? viewportTop + viewportHeight);
+
+			if (bounds.bottom <= visibleTop || bounds.top >= visibleBottom) {
+				closeMenu();
+
+				return;
+			}
+
+			const width = Math.min(bounds.width, viewportWidth - 16),
+				left = Math.max(viewportLeft + 8, Math.min(bounds.left, viewportLeft + viewportWidth - width - 8));
+
+			$panel.style.width = `${width}px`;
+			$panel.style.left = `${left}px`;
+			$panel.style.maxHeight = "";
+
+			const desiredHeight = $panel.offsetHeight,
+				below = viewportTop + viewportHeight - bounds.bottom - 14,
+				above = bounds.top - viewportTop - 14,
+				openBelow = below >= desiredHeight || below >= above,
+				height = Math.max(0, Math.min(desiredHeight, openBelow ? below : above));
+
+			$panel.style.maxHeight = `${height}px`;
+			$panel.style.top = `${openBelow ? bounds.bottom + 6 : bounds.top - height - 6}px`;
+		}
+
+		function closeMenu() {
+			menuEvents?.abort();
+			menuEvents = null;
+
+			$panel.hidden = true;
+			activeIndex = -1;
+
+			$input.setAttribute("aria-expanded", "false");
+			$toggle.setAttribute("aria-expanded", "false");
+			$input.removeAttribute("aria-activedescendant");
+		}
+
+		function choose(index) {
+			$input.value = matches[index].name;
+			$input.focus();
+			$input.dispatchEvent(new Event("input", { bubbles: true }));
+
+			closeMenu();
+		}
+
+		$input.addEventListener("focus", () => openMenu());
+
+		$input.addEventListener("click", () => {
+			if ($panel.hidden) {
+				openMenu();
+			}
+		});
+
+		$input.addEventListener("input", () => openMenu($input.value.trim().toLowerCase()));
+
+		$input.addEventListener("keydown", event => {
+			if (event.isComposing) {
+				return;
+			}
+
+			if (event.key === "Escape") {
+				closeMenu();
+
+				return;
+			}
+
+			if (event.key === "Enter" && !$panel.hidden) {
+				event.preventDefault();
+
+				if (activeIndex >= 0) {
+					choose(activeIndex);
+				} else {
+					closeMenu();
+				}
+
+				return;
+			}
+
+			if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+				return;
+			}
+
+			event.preventDefault();
+
+			if ($panel.hidden) {
+				openMenu();
+			}
+
+			if (!matches.length) {
+				return;
+			}
+
+			$list.children[activeIndex]?.classList.remove("is-active");
+
+			const direction = event.key === "ArrowDown" ? 1 : -1;
+
+			activeIndex = activeIndex < 0 ? (direction > 0 ? 0 : matches.length - 1) : (activeIndex + direction + matches.length) % matches.length;
+
+			const $active = $list.children[activeIndex];
+
+			$active.classList.add("is-active");
+			$active.scrollIntoView({ block: "nearest" });
+			$input.setAttribute("aria-activedescendant", $active.id);
+		});
+
+		$toggle.addEventListener("pointerdown", event => event.preventDefault());
+
+		$toggle.addEventListener("click", () => {
+			const wasOpen = !$panel.hidden;
+
+			$input.focus();
+
+			if (wasOpen) {
+				closeMenu();
+			} else {
+				openMenu();
+			}
+		});
+
+		$list.addEventListener("pointerdown", event => event.preventDefault());
+
+		$list.addEventListener("click", event => {
+			const $option = event.target.closest(".font-choice");
+
+			if ($option) {
+				choose(Number($option.dataset.index));
+			}
+		});
+
+		$picker.addEventListener("focusout", event => {
+			if (!$picker.contains(event.relatedTarget)) {
+				closeMenu();
+			}
+		});
+
+		$load.addEventListener("click", async () => {
+			const search = query;
+
+			$input.focus();
+
+			openMenu(search);
+
+			$load.disabled = true;
+			$status.textContent = "Waiting for access to installed fonts...";
+
+			try {
+				const fonts = await window.queryLocalFonts();
+
+				if (!fonts.length) {
+					throw new Error("No installed fonts returned");
+				}
+
+				fontFamilies = collectFontFamilies(fonts.map(font => font.family));
+
+				installedFontsLoaded = true;
+
+				updateStatus();
+				renderFonts();
+			} catch {
+				$status.textContent = "Couldn't access installed fonts. Allow font access in your browser and retry, or search common fonts and enter a custom value.";
+			} finally {
+				$load.disabled = false;
+
+				positionMenu();
+			}
+		});
+
+		return closeMenu;
 	}
 
 	function footer(showHome = true) {
@@ -316,6 +808,10 @@
 
 	function show(widget, settings = {}, importedUrl = "") {
 		listObserver?.disconnect();
+
+		closeFontPicker?.();
+		closeFontPicker = null;
+
 		window.location.hash = widget.name;
 
 		const options = {};
@@ -468,6 +964,10 @@
 				},
 				false
 			);
+
+			if (name === "font") {
+				closeFontPicker = connectFontPicker($input);
+			}
 		}
 
 		if ($holidayDisplay) {
@@ -524,6 +1024,9 @@
 
 	function render() {
 		listObserver?.disconnect();
+
+		closeFontPicker?.();
+		closeFontPicker = null;
 
 		let html = `<div class="page-heading">
 			<div><div class="eyebrow">Your workspace</div><h1>Widgets</h1><p>Pick a widget to make it yours.</p></div>

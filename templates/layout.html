@@ -20,7 +20,7 @@
 				align-items: center;
 				justify-content: {{ .align }};
 				background: transparent;
-				font-family: {{ .font | js }}, "JetBrains Mono", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+				font-family: var(--widget-font, "JetBrains Mono"), "JetBrains Mono", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
 				font-size: {{ .size }};
 				color: {{ .color }};
 			}
@@ -102,6 +102,10 @@
 
 		<script>
 			const _ = {{ . | json }};
+
+			if (CSS.supports("font-family", _.font)) {
+				document.documentElement.style.setProperty("--widget-font", _.font);
+			}
 
 			function format() {
 				return _.format.replace(/\{\s*(\w+)\s*}/g, (match, key) => {
